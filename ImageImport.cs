@@ -317,8 +317,17 @@ public static class ImageImport
 
 	private static bool IsAlbumId(string id) => id.Length == 8 && id.All(c => char.IsLetterOrDigit(c) || c is '-' or '_');
 
+	private static string? NamedAlbumId(string name)
+	{
+		const string suffix = "_album.json";
+		if (!name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return null;
+		var id = name[..^suffix.Length];
+		return IsAlbumId(id) ? id : null;
+	}
+
 	private static bool IsSupported(RaiFile file) => Extensions.Contains("." + file.Ext.TrimStart('.'))
 		&& (!MediaTypes.IsCatalogOrMetadata(file.Ext) || file.NameWithExtension.Equals("album.json", StringComparison.OrdinalIgnoreCase)
+			|| NamedAlbumId(file.NameWithExtension) is not null
 			|| file.NameWithExtension.EndsWith(".meta.json", StringComparison.OrdinalIgnoreCase));
 
 	private static RaiFile StreamingDestination(RaiFile source, RaiPath root, string? albumId, ImageImportEntry row)
@@ -329,10 +338,14 @@ public static class ImageImport
 			row.ItemId = albumId ?? throw new InvalidDataException("album.json requires --item-id <Album8>.");
 			return new RaiFile(root / albumId, name);
 		}
-		if (name.Length <= 10 || !IsAlbumId(name[..8]) || !char.IsAsciiDigit(name[8]) || !char.IsAsciiDigit(name[9])
-			|| name[10] is not ('.' or '_'))
-			throw new InvalidDataException($"Expected an eight-character album ID and two-digit video number in {name}.");
-		row.ItemId = name[..10];
+		row.ItemId = NamedAlbumId(name);
+		if (row.ItemId is null)
+		{
+			if (name.Length <= 10 || !IsAlbumId(name[..8]) || !char.IsAsciiDigit(name[8]) || !char.IsAsciiDigit(name[9])
+				|| name[10] is not ('.' or '_'))
+				throw new InvalidDataException($"Expected an eight-character album ID and two-digit video number in {name}.");
+			row.ItemId = name[..10];
+		}
 		PitItem.ValidateLiveId(row.ItemId);
 		return new RaiFile(new ItemTreePath(root, row.ItemId).SubdirRoot, name);
 	}

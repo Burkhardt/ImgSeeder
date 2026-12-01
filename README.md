@@ -1,10 +1,10 @@
 # ImgSeeder
 
-## Latest Version 4.7.3
+## Latest Version 4.7.4
 
-Show the executing machine as "on <machine>" in the CLI banner. Size both decorative rules to the complete heading, including the hostname; preserve bold cyan styling and plain redirected output.
+`iorg organize` imports a named album catalog such as `PointL26_album.json` into `PointL26/PointL26/` under the subscriber root. It reads the album ID from the filename.
 
-Latest release notes: [ImgSeeder 4.7.3 release notes](https://github.com/Burkhardt/RAIkeep/blob/main/doc/releases/v4.x/ImgSeeder_RELEASE_NOTES_4.x.md#473).
+Latest release notes: [ImgSeeder 4.7.4 release notes](https://github.com/Burkhardt/RAIkeep/blob/main/doc/releases/v4.x/ImgSeeder_RELEASE_NOTES_4.x.md#474).
 
 ## Previous Versions
 
@@ -71,7 +71,7 @@ Use `iorg organize` with the original filenames for CMAF segments, DASH manifest
 iorg organize --source /scratch/album.json --app AIA --subscriber Vanguard --item-id RBVist26 --json
 ```
 
-The catalog lands at `AIA/Image/Vanguard/RBVist26/album.json` on the selected cloud. Stream and catalog imports skip EXIF probing and preserve sibling posters, videos and derivatives.
+The catalog lands at `AIA/Image/Vanguard/RBVist26/album.json` on the selected cloud. A named catalog such as `PointL26_album.json` supplies its own eight-character item ID. With the same app and subscriber, it lands at `AIA/Image/Vanguard/PointL26/PointL26/PointL26_album.json` without an `--item-id` argument. Stream and catalog imports skip EXIF probing and preserve sibling posters, videos and derivatives.
 
 ## ZIP import and compact receipts (CR049 / CR054 / CR060 / CR061)
 

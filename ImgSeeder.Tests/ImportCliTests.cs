@@ -30,6 +30,25 @@ public sealed class ImportCliTests : IDisposable
 	}
 
 	[Fact]
+	public void Organize_NamedAlbumCatalog_UsesAlbumItemHome()
+	{
+		var scratch = new RaiPath(root).mkdir();
+		var catalog = new TextFile(scratch, "PointL26_album.json", ext: null);
+		catalog.WriteAllText("{\"title\":\"Point L\"}");
+		var tree = scratch / "Image";
+		var result = Run("organize", "--source", catalog.FullName, "--root", tree.FullPath,
+			"--subscriber", "Vanguard", "--json");
+
+		Assert.Equal(0, result.ExitCode);
+		using var receipt = JsonDocument.Parse(result.StandardOutput);
+		var file = receipt.RootElement.GetProperty("Files")[0];
+		Assert.Equal("PointL26", file.GetProperty("ItemId").GetString());
+		Assert.Equal("Vanguard/PointL26/PointL26/PointL26_album.json", file.GetProperty("ItemTreePath").GetString());
+		var copy = new RaiFile(tree / "Vanguard" / "PointL26" / "PointL26", catalog.NameWithExtension);
+		Assert.Equal(catalog.ReadAllBytes(), copy.ReadAllBytes());
+	}
+
+	[Fact]
 	public void ZipReceiptUsesExistingRaiImageNamingAndSupportsExifOnBothVerbs()
 	{
 		new RaiPath(root).mkdir();
