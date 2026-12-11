@@ -275,9 +275,9 @@ public class SourceImageStructuredTreeTests
 
 	private static RaiPath NewConfiguredCloudRoot(string label = "cr022")
 	{
-		var provider = Os.TestCloud;
+		var provider = Os.TestMediaCloud;
 		if (string.IsNullOrWhiteSpace(provider) || !Os.CloudRoot(provider).Exists())
-			Assert.Skip("The cloud destination case requires an available configured TestCloud.");
+			Assert.Skip("The cloud destination case requires an available configured TestMediaCloud.");
 		return (Os.CloudRoot(provider) / ("iorg-" + label + "-" + Guid.NewGuid().ToString("N"))).mkdir();
 	}
 

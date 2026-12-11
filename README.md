@@ -1,10 +1,10 @@
 # ImgSeeder
 
-## Latest Version 4.7.5
+## Latest Version 4.7.6
 
-`iorg organize` imports a named album catalog such as `PointL26_album.json` into `PointL26/PointL26/` under the subscriber root. It reads the album ID from the filename.
+ImgSeeder 4.7.6 routes cloud destination tests through the configured TestMediaCloud role, skipping when that provider or its root is unavailable.
 
-Latest release notes: [ImgSeeder 4.7.5 release notes](https://github.com/Burkhardt/RAIkeep/blob/main/doc/releases/v4.x/ImgSeeder_RELEASE_NOTES_4.x.md#475).
+Latest release notes: [ImgSeeder 4.7.6 release notes](https://github.com/Burkhardt/RAIkeep/blob/main/doc/releases/v4.x/ImgSeeder_RELEASE_NOTES_4.x.md#476).
 
 ## Previous Versions
 
