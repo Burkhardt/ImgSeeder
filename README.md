@@ -1,10 +1,10 @@
 # ImgSeeder
 
-## Latest Version 4.7.6
+## Latest Version 4.7.7
 
-ImgSeeder 4.7.6 routes cloud destination tests through the configured TestMediaCloud role, skipping when that provider or its root is unavailable.
+Coordinated 4.7.7 release; public behavior is aligned with the synchronized platform.
 
-Latest release notes: [ImgSeeder 4.7.6 release notes](https://github.com/Burkhardt/RAIkeep/blob/main/doc/releases/v4.x/ImgSeeder_RELEASE_NOTES_4.x.md#476).
+Latest release notes: [ImgSeeder 4.7.7 release notes](https://github.com/Burkhardt/RAIkeep/blob/main/doc/releases/v4.x/ImgSeeder_RELEASE_NOTES_4.x.md#477).
 
 ## Previous Versions
 
