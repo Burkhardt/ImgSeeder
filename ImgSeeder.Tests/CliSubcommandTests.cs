@@ -533,7 +533,7 @@ public sealed class CliSubcommandTests : IDisposable
 			"googledrive" => Icons.GoogleDriveBoxOutline,
 			"iclouddrive" => Icons.ICloudDriveBoxOutline,
 			"onedrive" => Icons.OneDriveBoxOutline,
-			_ => throw new Xunit.Sdk.XunitException($"Unexpected configured cloud provider: {firstProvider}")
+			_ => Icons.NumberBoxOutlines[0] // Custom CR099 provider names use the first numbered badge.
 		};
 		Assert.False(string.IsNullOrEmpty(providerIcon));
 		Assert.Equal(22, cloud.IndexOf(providerIcon, StringComparison.Ordinal));
@@ -577,7 +577,7 @@ public sealed class CliSubcommandTests : IDisposable
 	{
 		var run = RunIorg("--version");
 		Assert.Equal(0, run.exitCode);
-		Assert.Equal("iorg v4.7.7", run.output.Trim());
+		Assert.Equal("iorg v4.8.0", run.output.Trim());
 	}
 
 	[Fact]
@@ -599,7 +599,7 @@ public sealed class CliSubcommandTests : IDisposable
 		var run = RunIorg(args);
 
 		Assert.Equal(0, run.exitCode);
-		Assert.Equal("iorg v4.7.7", run.output.Trim());
+		Assert.Equal("iorg v4.8.0", run.output.Trim());
 		Assert.Empty(run.error);
 	}
 
