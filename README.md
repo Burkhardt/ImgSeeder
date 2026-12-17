@@ -1,10 +1,10 @@
 # ImgSeeder
 
-## Latest Version 4.8.0
+## Latest Version 4.9.0
 
-ImgSeeder 4.8.0 aligns with the RAIkeep synchronized 4.8.0 line. iorg --version now reports v4.8.0, and unexpected configured cloud providers use the first numbered badge instead of throwing.
+Coordinated 4.9.0 release; public behavior is aligned with the synchronized platform.
 
-Latest release notes: [ImgSeeder 4.8.0 release notes](https://github.com/Burkhardt/RAIkeep/blob/main/doc/releases/v4.x/ImgSeeder_RELEASE_NOTES_4.x.md#480).
+Latest release notes: [ImgSeeder 4.9.0 release notes](https://github.com/Burkhardt/RAIkeep/blob/main/doc/releases/v4.x/ImgSeeder_RELEASE_NOTES_4.x.md#490).
 
 ## Previous Versions
 
