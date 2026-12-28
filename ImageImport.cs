@@ -141,20 +141,31 @@ public static class ImageImport
 		PathConventionType pathConvention = PathConventionType.ItemIdTree8x2,
 		ImageNamingConvention namingConvention = ImageNamingConvention.Structured,
 		HttpClient? downloadClient = null, CancellationToken cancellationToken = default, string? exif = null,
-		bool moveSource = false, string? itemTreePrefix = null, string? albumId = null)
+		bool moveSource = false, string? itemTreePrefix = null, string? albumId = null, string? exactId = null)
 		// Archive metadata inspection and filename parsing are synchronous work too.
 		// Dispatch the complete operation so a UI caller can safely await this API.
 		=> Task.Run(() => RunCoreAsync(source, sourceUrl, importId, activityId, destination,
 			tenant, limits, pathConvention, namingConvention, downloadClient, cancellationToken, exif,
-			moveSource, itemTreePrefix, albumId), cancellationToken);
+			moveSource, itemTreePrefix, albumId, exactId), cancellationToken);
 
 	private static async Task<ImageImportReceipt> RunCoreAsync(
 		string? source, Uri? sourceUrl, string? importId, string? activityId,
 		RaiPath destination, string tenant, ImageImportLimits limits,
 		PathConventionType pathConvention, ImageNamingConvention namingConvention,
 		HttpClient? downloadClient, CancellationToken cancellationToken, string? exif,
-		bool moveSource, string? itemTreePrefix, string? albumId)
+		bool moveSource, string? itemTreePrefix, string? albumId, string? exactId)
 	{
+		ItemTreePath? exactHome = null;
+		if (exactId is not null)
+		{
+			PitItem.ValidateLiveId(exactId);
+			if (string.IsNullOrWhiteSpace(exactId) || exactId != exactId.Trim() || exactId is "." or ".."
+				|| exactId.IndexOfAny(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) >= 0 || exactId.Any(char.IsControl))
+				throw new ArgumentException("--exact-id requires a single safe storage identifier.");
+			if (albumId is not null || pathConvention != PathConventionType.ItemIdTree8x2)
+				throw new ArgumentException("--exact-id uses the 8x2 tree and cannot be combined with --item-id.");
+			exactHome = new ItemTreePath(destination, exactId);
+		}
 		if (importId is not null) PitItem.ValidateLiveId(importId);
 		if (albumId is not null)
 		{
@@ -175,7 +186,7 @@ public static class ImageImport
 		{
 			Id = importId, ActivityId = activityId, Tenant = tenant,
 			PathMode = pathConvention, NamingMode = namingConvention, IncludeExif = exif is not null,
-			IncludeFiles = singleFile,
+			IncludeFiles = singleFile || exactHome is not null,
 			Source = new(zipInput ? "Zip" : singleFile ? "File" : "Directory", sourceUrl is null
 				? new RaiFile(source!.TrimEnd('/', '\\')).NameWithExtension
 				: new RaiFile(sourceUrl.AbsolutePath).NameWithExtension)
@@ -249,7 +260,7 @@ public static class ImageImport
 						row.Reason = "Directory, metadata, or unsupported media type.";
 						continue;
 					}
-					plan.Add(await PlanAsync(row, staged, entry.Length, destination, pathConvention, namingConvention, cancellationToken, exif, itemTreePrefix, albumId));
+					plan.Add(await PlanAsync(row, staged, entry.Length, destination, pathConvention, namingConvention, cancellationToken, exif, itemTreePrefix, albumId, exactHome));
 				}
 				await ApplyAsync(plan, receipt, cancellationToken);
 			}
@@ -272,7 +283,7 @@ public static class ImageImport
 					using var input = file.OpenRead();
 					if (input.Length > limits.MaxExpandedBytes - expanded) throw new InvalidDataException("Source exceeds --max-expanded-bytes.");
 					expanded += input.Length;
-					plan.Add(await PlanAsync(row, file, input.Length, destination, pathConvention, namingConvention, cancellationToken, exif, itemTreePrefix, albumId));
+					plan.Add(await PlanAsync(row, file, input.Length, destination, pathConvention, namingConvention, cancellationToken, exif, itemTreePrefix, albumId, exactHome));
 				}
 				if (moveSource && plan.Count == 1 && new RaiFile(source!).FullName == plan[0].Destination.FullName)
 					throw new InvalidDataException("--move source and destination are the same file.");
@@ -352,13 +363,21 @@ public static class ImageImport
 
 	private static async Task<Candidate> PlanAsync(ImageImportEntry row, RaiFile source, long length,
 		RaiPath root, PathConventionType pathConvention, ImageNamingConvention namingConvention, CancellationToken ct, string? exif,
-		string itemTreePrefix, string? albumId)
+		string itemTreePrefix, string? albumId, ItemTreePath? exactHome)
 	{
 		// Inspect before EasyFileName can erase a template marker.
 		PitItem.ValidateLiveId(source.Name);
 		RaiFile target;
 		row.Ext = source.Ext;
-		if (MediaTypes.IsStreamingAsset(source.Ext) || MediaTypes.IsCatalogOrMetadata(source.Ext))
+		if (exactHome is not null)
+		{
+			row.ItemId = exactHome.ItemId;
+			target = new RaiFile(exactHome.SubdirRoot, source.NameWithExtension);
+			if (exif is not null && !MediaTypes.IsVideo(source.Ext) && !MediaTypes.IsStreamingAsset(source.Ext)
+				&& !MediaTypes.IsCatalogOrMetadata(source.Ext))
+				row.Exif = await ImageExif.ReadMetadataAsync(source, exif, ct);
+		}
+		else if (MediaTypes.IsStreamingAsset(source.Ext) || MediaTypes.IsCatalogOrMetadata(source.Ext))
 			target = StreamingDestination(source, root, albumId, row);
 		else
 		{

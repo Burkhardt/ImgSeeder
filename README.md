@@ -38,6 +38,24 @@ ImgSeeder uses the shared RAIkeep configured cloud-root contract: `Dropbox`, `On
 
 `ImgSeeder` is the RAIkeep image organizer package. It installs the `iorg` CLI, which copies source images, normalizes filenames with RaiImage naming rules, and places the final files into an `ImageTreeFile` directory layout such as `ItemIdTree8x2`.
 
+### Filing finished renditions (CR123)
+
+Encode into a dedicated scratch directory for one item. Use the exact storage
+ID to file every eligible source under the same 8x2 folder.
+
+```bash
+iorg organize --source /scratch/RBVist2601 --exact-id RBVist2601 \
+  --root /srv/media --tenant Vanguard --json
+```
+
+The destination is `/srv/media/Vanguard/RBVist26/RBVist2601/`. Filenames
+such as `RBVist2601.mp4` and `RBVist2601_Poster.jpg` retain their spelling
+and case. Inspect `Files[].ItemId`, `Files[].ItemTreePath` and `Files[].Status`
+in the receipt. Existing destinations are updated in place. The caller must
+supply a single item's inputs. The ID controls placement independently of
+filename prefixes. Omit `--exact-id` to use ordinary camera-roll naming.
+Keep `--item-id` for the separate bare `album.json` workflow.
+
 ### Single-file video ingestion (CR067)
 
 `iorg organize` accepts one media file, a directory, or a ZIP archive. Supported

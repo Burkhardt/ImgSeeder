@@ -10,6 +10,80 @@ public sealed class ImportCliTests : IDisposable
 	private static readonly byte[] Photo = Convert.FromBase64String("/9j/4QBoRXhpZgAASUkqAAgAAAACADIBAgAUAAAAOAAAAGmHBAABAAAAJgAAAAAAAAABAAOQAgAUAAAATAAAAAAAAAAyMDI2OjA5OjI4IDIwOjI0OjMxADIwMjY6MDk6MjggMTc6NDA6MzEA/+AAEEpGSUYAAQEAAAEAAQAA/9sAQwADAgICAgIDAgICAwMDAwQGBAQEBAQIBgYFBgkICgoJCAkJCgwPDAoLDgsJCQ0RDQ4PEBAREAoMEhMSEBMPEBAQ/8AACwgAAgACAQERAP/EABQAAQAAAAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAA/ACqf/9k=");
 
 	[Fact]
+	public void ExactPlacement_PreservesRitasSetAndReportsEveryDestination()
+	{
+		var scratch = new RaiPath(root).mkdir();
+		var source = (scratch / "scratch").mkdir();
+		var tree = scratch / "Image";
+		string[] names = ["RBVist2601.mp4", "RBVist2601_Daylight.mp4", "RBVist2601_Poster.jpg", "RBVist2601.meta.json"];
+		foreach (var name in names) new TextFile(source, name, ext: null).WriteAllText(name);
+		string[] args = ["organize", "-s", source.FullPath, "-r", tree.FullPath, "-t", "Vanguard", "--exact-id", "RBVist2601", "--json"];
+		var legacy = scratch / "CameraRoll";
+		var normal = Run("organize", "-s", source.FullPath, "-r", legacy.FullPath, "-t", "Vanguard", "--json");
+		Assert.True(normal.ExitCode == 0, normal.StandardError);
+		Assert.True(new RaiFile(legacy / "Vanguard" / "RBVist" / "RBVist", "RBVist_2601.mp4").Exists());
+		Assert.True(new RaiFile(legacy / "Vanguard" / "RBVist26" / "RBVist2601", "RBVist2601Poster_001.jpg").Exists());
+
+		foreach (var status in new[] { "Copied", "Updated" })
+		{
+			var result = Run(args);
+			Assert.True(result.ExitCode == 0, result.StandardError);
+			using var receipt = JsonDocument.Parse(result.StandardOutput);
+			var files = receipt.RootElement.GetProperty("Files");
+			Assert.Equal(names.Length, files.GetArrayLength());
+			foreach (var name in names)
+			{
+				var row = files.EnumerateArray().Single(f => f.GetProperty("SourceEntry").GetString() == name);
+				Assert.Equal("RBVist2601", row.GetProperty("ItemId").GetString());
+				Assert.Equal("Vanguard/RBVist26/RBVist2601/" + name, row.GetProperty("ItemTreePath").GetString());
+				Assert.Equal(status, row.GetProperty("Status").GetString());
+				var placed = new RaiFile(tree / "Vanguard" / "RBVist26" / "RBVist2601", name);
+				Assert.Equal(new RaiFile(source, name).ReadAllBytes(), placed.ReadAllBytes());
+			}
+			new TextFile(source, names[1], ext: null).WriteAllText("short");
+		}
+	}
+
+	[Theory]
+	[InlineData("SDSU26_001", "SDSU26_001.jpg")]
+	[InlineData("TestPoster", "TestPoster.jpg")]
+	[InlineData("RBVista26_201", "RBVista26_201_Concert.mp4")]
+	[InlineData("RBVist26", "RBVist26_album.json")]
+	[InlineData("RBVist2601", "RBVist2601_Daylight_Poster.jpg")]
+	[InlineData("RBVist2601", "RBVist2601_123_1080p.m4s")]
+	[InlineData("RBVist2601", "RBVist2601.mpd")]
+	[InlineData("RBVist2601", "RBVist2601.m3u8")]
+	[InlineData("RBVist2601", "RBVist2601_en.vtt")]
+	public void ExactPlacement_UsesStorageIdAndOriginalLeaf(string id, string name)
+	{
+		var scratch = new RaiPath(root).mkdir();
+		var source = new TextFile(scratch, name, ext: null);
+		source.WriteAllText("payload");
+		var tree = scratch / "Image";
+		var result = Run("organize", "-s", source.FullName, "-r", tree.FullPath, "-t", "Demo", "--exact-id", id, "--json");
+		Assert.True(result.ExitCode == 0, result.StandardError);
+		var home = new RaiImage.ItemTreePath(tree / "Demo", id);
+		Assert.Equal(source.ReadAllBytes(), new RaiFile(home.SubdirRoot, name).ReadAllBytes());
+		using var receipt = JsonDocument.Parse(result.StandardOutput);
+		Assert.Equal(id, receipt.RootElement.GetProperty("Files")[0].GetProperty("ItemId").GetString());
+	}
+
+	[Fact]
+	public void ExactPlacement_RejectsAmbiguousOrUnsafeIdsBeforeCopy()
+	{
+		var scratch = new RaiPath(root).mkdir();
+		var source = new TextFile(scratch, "TestPoster.jpg", ext: null);
+		source.WriteAllText("payload");
+		var tree = scratch / "Image";
+		string[] args = ["organize", "-s", source.FullName, "-r", tree.FullPath, "-t", "Demo", "--exact-id"];
+		Assert.NotEqual(0, Run([.. args, "../escape"]).ExitCode);
+		Assert.NotEqual(0, Run([.. args, "TestPoster", "--item-id", "RBVist26"]).ExitCode);
+		Assert.NotEqual(0, Run([.. args, "TestPoster", "--exact-id", "Other"]).ExitCode);
+		Assert.False(tree.Exists());
+		Assert.Contains("--exact-id", Run("organize", "--help").StandardOutput);
+	}
+
+	[Fact]
 	public void Organize_AlbumJson_RoutesTo8CharAlbumDirectory()
 	{
 		var scratch = new RaiPath(root);
