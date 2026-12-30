@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OsLib;
+using RaiImage;
 
 namespace ImgSeeder;
 
@@ -16,7 +17,8 @@ internal static partial class Program
 			if (relative.Split('/').Contains("..")) throw new ArgumentException("Search root cannot escape the configured cloud.");
 		}
 		resolved ??= ResolveCommandSubscriberRoot(BindCommandRoot(selection, Messages.CloudProvider, CommandSubscriber(args), HasOption(args, "-c", "--cloud", "--cloudprovider")));
-		return new ReadOnlyMedia(resolved, cloudRoot, provider, selection.IsApplicationRoot);
+		return new ReadOnlyMedia(resolved, cloudRoot, provider, selection.IsApplicationRoot ||
+			(selection.Value == "." && MediaTreeRoot.IsFlat(provider)));
 	}
 	private static int RunDuplicatesCommand(string[] args)
 	{

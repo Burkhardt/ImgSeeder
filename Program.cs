@@ -63,13 +63,14 @@ public static class Messages
 	{
 		CliHelpStyle.Row[] rows =
 		[
-			new("Commands:", Icons.Info.ToString(), "organize, list, move, clean, duplicates"),
-			new("  iorg organize ((-s|--source) <file|dir|zip>|--source-url <https-url>) ((-r|--root) <dir>|(-a|--app) <dir>) [(-t|--tenant) <name>] [-o|--out <file>] [--exact-id <ItemId>] [--json]", "", ""),
-			new("  iorg list <FileNamePattern> ((-r|--root) <dir>|(-a|--app) <dir>) [(-t|--tenant) <name>] [-i|--image <nr>] [--long] [--json|--quiet]", "", ""),
-			new("  iorg duplicates <FileOrPattern> (-r <dir>|-a <app>) [--match <bytes|visual>] [--visual-profile strict-v1] [--json]", "", ""),
-			new("  iorg move <SourceItemId> [<TargetItemId>] ((-r|--root) <dir>|(-a|--app) <dir>) [(-t|--tenant) <name>] [(-p|--pathconv) <1|2|3|4>]", "", ""),
-			new("  iorg clean <ItemId> ((-r|--root) <dir>|(-a|--app) <dir>) [(-t|--tenant) <name>] [-i|--image <nr>] [--force]", "", ""),
-			new("  iorg clean --cache ((-r|--root) <dir>|(-a|--app) <dir>) [(-t|--tenant) <name>]", "", ""),
+			new("Commands:", Icons.Info.ToString(), "organize, list, move, clean, duplicates, promote"),
+			new("  iorg organize ((-s|--source) <file|dir|zip>|--source-url <https-url>) ((-r|--root) <dir>|(-a|--app) <dir>|-c <mediaCloud>) [(-t|--tenant) <name>] [-o|--out <file>] [--exact-id <ItemId> [--replace]] [--json]", "", ""),
+			new("  iorg list <FileNamePattern> ((-r|--root) <dir>|(-a|--app) <dir>|-c <mediaCloud>) [(-t|--tenant) <name>] [-i|--image <nr>] [--long] [--json|--quiet]", "", ""),
+			new("  iorg duplicates <FileOrPattern> (-r <dir>|-a <app>|-c <mediaCloud>) [--match <bytes|visual>] [--visual-profile strict-v1] [--json]", "", ""),
+			new("  iorg move <SourceItemId> [<TargetItemId>] ((-r|--root) <dir>|(-a|--app) <dir>|-c <mediaCloud>) [(-t|--tenant) <name>] [(-p|--pathconv) <1|2|3|4>]", "", ""),
+			new("  iorg promote <ItemId> --rendition <Preset> [--ext <ext>] [--poster] (-r <dir>|-a <app>|-c <mediaCloud>) [-t <tree>]", "", ""),
+			new("  iorg clean <ItemId> ((-r|--root) <dir>|(-a|--app) <dir>|-c <mediaCloud>) [(-t|--tenant) <name>] [-i|--image <nr>|--rendition <Preset> [--ext <ext>] [--poster]] [--force]", "", ""),
+			new("  iorg clean --cache ((-r|--root) <dir>|(-a|--app) <dir>|-c <mediaCloud>) [(-t|--tenant) <name>]", "", ""),
 			new("Options:", "", ""),
 			new("-h, --help", Icons.Help.ToString(), "print out all options"),
 			new("-v, --version", Icons.Info.ToString(), "print version info"),
@@ -90,6 +91,10 @@ public static class Messages
 			new("--visual-profile", Icons.Info.ToString(), "duplicates only: strict-v1; complete visuals, audio excluded"),
 			new("--exif", Icons.Info.ToString(), "select '*' or comma-separated EXIF tags/patterns"),
 			new("--move", Icons.File.ToString(), "delete a single source file only after verified ingestion"),
+			new("--replace", Icons.File.ToString(), "organize only: update one existing --exact-id target"),
+			new("--rendition", Icons.File.ToString(), "promote or clean one named video preset"),
+			new("--ext", Icons.File.ToString(), "rendition video extension (default mp4)"),
+			new("--poster", Icons.File.ToString(), "include the matching rendition poster"),
 			new("--force", Icons.Force.ToString(), "perform exact-ItemId deletion"),
 			new("-p, --pathconv", SelectedOptionIcon(PathConvention), PathConventionDescription()),
 			new("-n, --nameconv", SelectedOptionIcon(NamingConvention), NamingConventionDescription()),
@@ -222,7 +227,7 @@ public static class Messages
 	{
 		return !string.IsNullOrWhiteSpace(AppParam)
 			? $"{AppParam} (application root; Image is appended)"
-			: "application root; Image is appended; alternative to -r/--root";
+			: "application root; Image is appended except on flat media clouds; alternative to -r/--root";
 	}
 
 	private static string SubscriberDescription()
@@ -561,6 +566,9 @@ public static class ImageOrganizer
 		return DeleteFiles("cache", files, cacheOnly: true, force: true, output, debug);
 	}
 
+	public static ImageDeleteReport CleanRendition(MediaRendition rendition, bool force = false, bool debug = false) =>
+		DeleteFiles(rendition.Sources[0].NameWithExtension, rendition.Sources, false, force, null, debug);
+
 	private static ImageDeleteReport DeleteFiles(
 		string target,
 		IReadOnlyList<RaiFile> files,
@@ -718,7 +726,7 @@ public static class ImageOrganizer
 
 internal static partial class Program
 {
-	private static readonly string[] Commands = ["organize", "list", "move", "clean", "duplicates"];
+	private static readonly string[] Commands = ["organize", "list", "move", "clean", "duplicates", "promote"];
 
 	private static int Main(string[] args)
 	{
@@ -784,8 +792,9 @@ internal static partial class Program
 				Messages.CloudProvider,
 				rootParam ?? appParam,
 				!string.IsNullOrWhiteSpace(requestedCloudProvider));
-			var imageRoot = ResolveImageRoot(effectiveCloudProvider, rootParam ?? appParam);
-			if (imageRoot != null && !string.IsNullOrWhiteSpace(appParam))
+			var flat = !string.IsNullOrWhiteSpace(requestedCloudProvider) && MediaTreeRoot.IsFlat(effectiveCloudProvider);
+			var imageRoot = ResolveImageRoot(effectiveCloudProvider, flat ? rootParam : rootParam ?? appParam);
+			if (!flat && imageRoot != null && !string.IsNullOrWhiteSpace(appParam))
 				imageRoot /= "Image";
 			Messages.ImageRoot = imageRoot;
 			var destinationRoot = ResolveDestinationRoot(imageRoot, Messages.Subscriber);
@@ -899,6 +908,8 @@ internal static partial class Program
 				"list" => RunListCommand(args),
 				"duplicates" => RunDuplicatesCommand(args),
 				"move" => RunMoveCommand(args),
+				"promote" => RunRenditionCommand(args, promote: true),
+				"clean" when HasOption(args, "--rendition", "--poster", "--ext") => RunRenditionCommand(args, promote: false),
 				"clean" => RunCleanCommand(args),
 				_ => throw new ArgumentException($"Unknown command '{command}'.")
 			};
@@ -916,7 +927,7 @@ internal static partial class Program
 		var valueOptions = CommandGlobalValueOptions
 			.Concat(["-s", "--source", "--source-url", "-o", "--out", "--receipt", "--exact-id", "--item-id", "--import-id", "--activity-id", "--exif", "--max-archive-bytes", "--max-expanded-bytes", "--max-entries", "--download-timeout-seconds", "-r", "--root", "-a", "--app", "-p", "--pathconv", "-n", "--nameconv", "-t", "--tenant", "--subscriber"])
 			.ToHashSet(StringComparer.OrdinalIgnoreCase);
-		var allowed = CommandGlobalSwitchOptions.Concat(valueOptions).Concat(["--json", "--move", "--delete-source"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		var allowed = CommandGlobalSwitchOptions.Concat(valueOptions).Concat(["--json", "--move", "--delete-source", "--replace"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
 		var positionals = ValidateCommandTokens(args, allowed, valueOptions);
 		if (positionals.Count > 1)
 			throw new ArgumentException("organize accepts at most one positional <Subscriber>.");
@@ -974,9 +985,9 @@ internal static partial class Program
 		else itemTreeBase = new RaiPath(root.Value);
 		var pathPrefix = itemTreeBase.RelativeDirectoryName(subscriberRoot);
 		if (pathPrefix == ".") pathPrefix = string.Empty;
-		var receipt = ImageImport.RunAsync(source, url, importId, ParamValue(args, "--activity-id"), subscriberRoot,
+		var receipt = ImageImport.RunImportAsync(source, url, importId, ParamValue(args, "--activity-id"), subscriberRoot,
 			rootBinding.Subscriber, limits, pathMode, nameMode, exif: exif,
-			moveSource: HasOption(args, "--move", "--delete-source"), itemTreePrefix: pathPrefix, albumId: albumId, exactId: ParamValue(args, "--exact-id")).GetAwaiter().GetResult();
+			moveSource: HasOption(args, "--move", "--delete-source"), itemTreePrefix: pathPrefix, albumId: albumId, exactId: ParamValue(args, "--exact-id"), replace: HasOption(args, "--replace")).GetAwaiter().GetResult();
 		var receiptJson = JsonSerializer.Serialize(receipt);
 		if (receiptPath is not null)
 		{
@@ -1010,6 +1021,32 @@ internal static partial class Program
 		if (!int.TryParse(raw, out var value) || value <= 0)
 			throw new ArgumentException("-i/--image requires a positive image number.");
 		return value;
+	}
+
+	private static int RunRenditionCommand(string[] args, bool promote)
+	{
+		var values = CommandGlobalValueOptions.Concat(["-r", "--root", "-a", "--app", "-t", "--tenant", "--subscriber", "--rendition", "--ext"])
+			.ToHashSet(StringComparer.OrdinalIgnoreCase);
+		var allowed = CommandGlobalSwitchOptions.Concat(values).Append("--poster").ToHashSet(StringComparer.OrdinalIgnoreCase);
+		if (!promote) allowed.Add("--force");
+		var ids = ValidateCommandTokens(args, allowed, values);
+		if (args.Count(a => a.Equals("--ext", StringComparison.OrdinalIgnoreCase)) > 1)
+			throw new ArgumentException("Specify at most one --ext.");
+		if (ids.Count != 1 || args.Count(a => a.Equals("--rendition", StringComparison.OrdinalIgnoreCase)) != 1)
+			throw new ArgumentException("Specify one ItemId and one --rendition <Preset>.");
+		JsonPit.PitItem.ValidateLiveId(ids[0]);
+		var tree = ResolveCommandSubscriberRoot(BindCommandRoot(RequiredCommandRoot(args), Messages.CloudProvider,
+			CommandSubscriber(args), HasOption(args, "-c", "--cloudprovider", "--cloud")));
+		var rendition = new MediaRendition(tree, ids[0], RequiredCommandValue(args, "--rendition"),
+			ParamValue(args, "--ext") ?? "mp4", HasOption(args, "--poster"));
+		if (promote)
+		{
+			rendition.PromoteAsync().GetAwaiter().GetResult();
+			Messages.WriteSuccess($"Promoted {rendition.Sources.Count} file(s) and retained the source rendition.");
+			return 0;
+		}
+		var report = ImageOrganizer.CleanRendition(rendition, HasOption(args, "--force"), HasOption(args, "-d", "--debug"));
+		return report.FailedCount == 0 ? 0 : 1;
 	}
 
 	private static int RunCleanCommand(string[] args)
@@ -1180,6 +1217,13 @@ internal static partial class Program
 	{
 		var root = rootSelection.Value;
 		cloudProvider = EffectiveCloudProvider(cloudProvider, root, cloudProviderExplicit);
+		if (cloudProviderExplicit && MediaTreeRoot.IsFlat(cloudProvider) && (rootSelection.IsApplicationRoot || root == "."))
+		{
+			if (string.IsNullOrWhiteSpace(subscriber)) throw new ArgumentException("A flat media cloud requires -t/--tenant <tree>.");
+			var tree = MediaTreeRoot.Resolve(cloudProvider!, subscriber);
+			_ = Os.CloudRoot(cloudProvider!).RelativeDirectoryName(tree);
+			return new CommandRootBinding(tree.Parent.FullPath, tree.Segments.Last(), null);
+		}
 		var destination = ResolveImageRoot(cloudProvider, root)
 			?? throw new ArgumentException("The destination root could not be resolved.");
 		if (rootSelection.IsApplicationRoot)
@@ -1238,6 +1282,8 @@ internal static partial class Program
 		if (!string.IsNullOrWhiteSpace(app))
 			return new CommandRootSelection(app, IsApplicationRoot: true);
 
+		if (HasOption(args, "-c", "--cloudprovider", "--cloud") && MediaTreeRoot.IsFlat(Messages.CloudProvider))
+			return new CommandRootSelection(".", IsApplicationRoot: false);
 		throw new ArgumentException("One of -r/--root or -a/--app is required.");
 	}
 
@@ -1312,28 +1358,33 @@ internal static partial class Program
 		{
 			"organize" => new[]
 			{
-				"Usage: iorg organize [<Subscriber>|(-t|--tenant) <name>] ((-s|--source) <file|dir|zip>|--source-url <https-url>) ((-r|--root) <dir>|(-a|--app) <dir>) [-o|--out|--receipt <file>] [--import-id <id>] [--item-id <Album8>|--exact-id <ItemId>] [--move] [(-p|--pathconv) <1|2|3|4>] [(-n|--nameconv) <1|2|3>] [global options]",
+				"Usage: iorg organize [<Subscriber>|(-t|--tenant) <name>] ((-s|--source) <file|dir|zip>|--source-url <https-url>) ((-r|--root) <dir>|(-a|--app) <dir>|-c <mediaCloud>) [-o|--out|--receipt <file>] [--import-id <id>] [--item-id <Album8>|--exact-id <ItemId> [--replace]] [--move] [(-p|--pathconv) <1|2|3|4>] [(-n|--nameconv) <1|2|3>] [global options]",
 				"Without an explicit subscriber, -r/--root is the complete subscriber destination and its final segment supplies the subscriber identity."
 			},
 			"list" => new[]
 			{
-				"Usage: iorg list <FileNamePattern> [-i|--image <nr>] [(-t|--tenant) <name>] ((-r|--root) <dir>|(-a|--app) <dir>) [--json|--quiet] [global options]",
+				"Usage: iorg list <FileNamePattern> [-i|--image <nr>] [(-t|--tenant) <name>] ((-r|--root) <dir>|(-a|--app) <dir>|-c <mediaCloud>) [--json|--quiet] [global options]",
 				$"List is strictly read-only and includes media, .puml, and .raid artifacts. Supported media: {RaiImage.MediaTypes.Default.String}. --exif selects still-image metadata."
 			},
 			"duplicates" => new[]
 			{
-				"Usage: iorg duplicates <FileOrPattern> ((-r|--root) <dir>|(-a|--app) <app>) [--tenant <name>] [--match <bytes|visual>] [--visual-profile strict-v1] [--ignore-case] [--json]",
+				"Usage: iorg duplicates <FileOrPattern> ((-r|--root) <dir>|(-a|--app) <app>|-c <mediaCloud>) [--tenant <name>] [--match <bytes|visual>] [--visual-profile strict-v1] [--ignore-case] [--json]",
 				"Read-only content discovery. Literal source returns an array; wildcard returns a relative-path dictionary. Byte mode confirms full bytes. Visual strict-v1 compares complete visuals and excludes audio."
 			},
 			"move" => new[]
 			{
-				"Usage: iorg move <SourceItemId> [<TargetItemId>] [(-t|--tenant) <name>] ((-r|--root) <dir>|(-a|--app) <dir>) [(-p|--pathconv) <1|2|3|4>] [--json|--quiet] [global options]",
+				"Usage: iorg move <SourceItemId> [<TargetItemId>] [(-t|--tenant) <name>] ((-r|--root) <dir>|(-a|--app) <dir>|-c <mediaCloud>) [(-p|--pathconv) <1|2|3|4>] [--json|--quiet] [global options]",
 				"Path conventions: 1 CanonicalByName, 2 ItemIdTree3x3, 3 ItemIdTree8x2 (default), 4 Flat."
+			},
+			"promote" => new[]
+			{
+				"Usage: iorg promote <ItemId> --rendition <Preset> [--ext <ext>] [--poster] (-r <dir>|-a <app>|-c <mediaCloud>) [-t <tree>]",
+				"Copy to the master name and retain the source rendition."
 			},
 			"clean" => new[]
 			{
-				"Usage: iorg clean <ItemId> [-i|--image <nr>] [(-t|--tenant) <name>] ((-r|--root) <dir>|(-a|--app) <dir>) [--force] [global options]",
-				"       iorg clean --cache [(-t|--tenant) <name>] ((-r|--root) <dir>|(-a|--app) <dir>) [global options]",
+				"Usage: iorg clean <ItemId> [-i|--image <nr>|--rendition <Preset> [--ext <ext>] [--poster]] [(-t|--tenant) <name>] ((-r|--root) <dir>|(-a|--app) <dir>|-c <mediaCloud>) [--force] [global options]",
+				"       iorg clean --cache [(-t|--tenant) <name>] ((-r|--root) <dir>|(-a|--app) <dir>|-c <mediaCloud>) [global options]",
 				"Item cleanup is a dry run unless --force is present; --cache explicitly deletes only rendered derivatives."
 			},
 			_ => Array.Empty<string>()
@@ -1341,9 +1392,17 @@ internal static partial class Program
 		foreach (var line in lines)
 			Messages.WriteHelpText(line);
 		Messages.WriteHelpText("Global options: -c|--cloud, -d|--debug, -l|--nologo");
+		Messages.WriteHelpText("Flat media clouds: -c <mediaCloud> -t <tree> needs no root. The application name is ignored.");
+		if (command is "promote" or "clean")
+		{
+			WriteCommandHelpOption("--rendition <Preset>:", "select one video preset by exact name");
+			WriteCommandHelpOption("--ext <ext>:", "video extension without a dot (default mp4)");
+			WriteCommandHelpOption("--poster:", "include the matching preset poster");
+		}
+		if (command == "organize") WriteCommandHelpOption("--replace:", "update one existing --exact-id file from scratch, without --move");
 		WriteCommandHelpOption("-c|--cloud:", Messages.CloudDescription());
 		WriteCommandHelpOption("-r|--root:", "exact ImageTree root; alternative to -a|--app");
-		WriteCommandHelpOption("-a|--app:", "application root; Image is appended; alternative to -r|--root");
+		WriteCommandHelpOption("-a|--app:", "application root, ignored on flat media clouds");
 		WriteCommandHelpOption("-t|--tenant:", "subscriber/tenant below the ImageTree root; --subscriber is an alias");
 		if (command is "organize" or "move")
 			WriteCommandHelpOption("-p|--pathconv:", Messages.PathConventionDescription());

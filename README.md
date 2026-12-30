@@ -81,6 +81,18 @@ explicitly requested.
 
 Complete command and safety guidance: [`IORG-OPERATIONS.md`](https://github.com/Burkhardt/RAIkeep/blob/main/doc/IORG-OPERATIONS.md). Iorg has no JsonPit-style audit/event-log feature; use `iorg list` and the default dry-run form of `iorg clean <ItemId>` for read-only inspection.
 
+## Video renditions
+
+Use a configured media provider and tree, or replace `-c DropboxMedia -t Demo` with `-r <tree-directory>`.
+
+```sh
+iorg promote RBVist2601 --rendition Daylight --poster -c DropboxMedia -t Demo
+iorg organize --exact-id RBVist2601 --replace -s /scratch/RBVist2601.mp4 -c DropboxMedia -t Demo
+iorg clean RBVist2601 --rendition Daylight --poster -c DropboxMedia -t Demo
+```
+
+Promotion keeps the preset. Replacement requires an existing exact destination. Cleanup previews the selected preset until you add `--force`. See the [write contract and migration guide](https://github.com/Burkhardt/RAIkeep/blob/main/doc/DECISION_CR123_Rendition_Lifecycle_and_Media_Roots.md).
+
 ## Adaptive streaming imports
 
 Use `iorg organize` with the original filenames for CMAF segments, DASH manifests, HLS playlists, WebVTT files and item metadata. For example, `RBVist2601_seg_v0_00001.m4s` and `RBVist2601.meta.json` both land under `RBVist26/RBVist2601/` with their names intact. Import the album catalog with an explicit album ID:

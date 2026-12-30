@@ -142,18 +142,28 @@ public static class ImageImport
 		ImageNamingConvention namingConvention = ImageNamingConvention.Structured,
 		HttpClient? downloadClient = null, CancellationToken cancellationToken = default, string? exif = null,
 		bool moveSource = false, string? itemTreePrefix = null, string? albumId = null, string? exactId = null)
+		=> RunImportAsync(source, sourceUrl, importId, activityId, destination, tenant, limits, pathConvention,
+			namingConvention, downloadClient, cancellationToken, exif, moveSource, itemTreePrefix, albumId, exactId);
+
+	internal static Task<ImageImportReceipt> RunImportAsync(
+		string? source, Uri? sourceUrl, string? importId, string? activityId,
+		RaiPath destination, string tenant, ImageImportLimits limits,
+		PathConventionType pathConvention = PathConventionType.ItemIdTree8x2,
+		ImageNamingConvention namingConvention = ImageNamingConvention.Structured,
+		HttpClient? downloadClient = null, CancellationToken cancellationToken = default, string? exif = null,
+		bool moveSource = false, string? itemTreePrefix = null, string? albumId = null, string? exactId = null, bool replace = false)
 		// Archive metadata inspection and filename parsing are synchronous work too.
 		// Dispatch the complete operation so a UI caller can safely await this API.
 		=> Task.Run(() => RunCoreAsync(source, sourceUrl, importId, activityId, destination,
 			tenant, limits, pathConvention, namingConvention, downloadClient, cancellationToken, exif,
-			moveSource, itemTreePrefix, albumId, exactId), cancellationToken);
+			moveSource, itemTreePrefix, albumId, exactId, replace), cancellationToken);
 
 	private static async Task<ImageImportReceipt> RunCoreAsync(
 		string? source, Uri? sourceUrl, string? importId, string? activityId,
 		RaiPath destination, string tenant, ImageImportLimits limits,
 		PathConventionType pathConvention, ImageNamingConvention namingConvention,
 		HttpClient? downloadClient, CancellationToken cancellationToken, string? exif,
-		bool moveSource, string? itemTreePrefix, string? albumId, string? exactId)
+		bool moveSource, string? itemTreePrefix, string? albumId, string? exactId, bool replace)
 	{
 		ItemTreePath? exactHome = null;
 		if (exactId is not null)
@@ -179,6 +189,8 @@ public static class ImageImport
 		if (sourceUrl is not null) ValidateUrl(sourceUrl);
 		var zipInput = sourceUrl is not null || string.Equals(new RaiFile(source!).Ext, "zip", StringComparison.OrdinalIgnoreCase);
 		var singleFile = !zipInput && source is not null && new RaiFile(source).Exists();
+		if (replace && (exactHome is null || !singleFile || moveSource))
+			throw new ArgumentException("--replace requires --exact-id and a single local file without --move.");
 		if (moveSource && !singleFile)
 			throw new ArgumentException("--move is only supported for single-file sources; directory and archive sources cannot be deleted.");
 		itemTreePrefix ??= tenant;
@@ -287,7 +299,20 @@ public static class ImageImport
 				}
 				if (moveSource && plan.Count == 1 && new RaiFile(source!).FullName == plan[0].Destination.FullName)
 					throw new InvalidDataException("--move source and destination are the same file.");
-				await ApplyAsync(plan, receipt, cancellationToken);
+				if (replace)
+				{
+					if (plan.Count != 1) throw new InvalidDataException("--replace requires one supported file.");
+					var target = plan[0].Destination;
+					if (plan[0].Length == 0 || !(target.NameWithExtension.StartsWith(exactId + ".", StringComparison.Ordinal)
+						|| target.NameWithExtension.StartsWith(exactId + "_", StringComparison.Ordinal)))
+						throw new InvalidDataException("--replace requires a nonempty canonical file for the specified ItemId.");
+					if (!target.Exists()) throw new InvalidDataException("--replace requires an existing destination.");
+					if (new RaiFile(source!).CanonicalFullName == target.CanonicalFullName)
+						throw new InvalidDataException("--replace source and destination are the same file.");
+					if (exactHome!.SubdirRoot.IsSymbolicLink || exactHome.SubdirRoot.Parent.IsSymbolicLink)
+						throw new InvalidDataException("Refusing a linked item directory.");
+				}
+				await ApplyAsync(plan, receipt, cancellationToken, replace);
 				if (moveSource && receipt.Status == "Completed" && plan.Count == 1)
 				{
 				try { new RaiFile(source!).rm(); }
@@ -400,7 +425,7 @@ public static class ImageImport
 		return new Candidate(row, target, source.OpenRead, length, hash);
 	}
 
-	private static async Task ApplyAsync(List<Candidate> plan, ImageImportReceipt receipt, CancellationToken ct)
+	private static async Task ApplyAsync(List<Candidate> plan, ImageImportReceipt receipt, CancellationToken ct, bool replace = false)
 	{
 		if (plan.Count == 0) throw new InvalidDataException("Source contained 0 eligible images.");
 		var destinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -412,30 +437,16 @@ public static class ImageImport
 		{
 			try
 			{
-				if (candidate.Destination.Exists())
+				var update = replace || candidate.Destination.Exists();
+				var invalidate = update && candidate.Destination is ImageTreeFile && candidate.Entry.ImageNumber is >= 0
+					&& !await MatchesAsync(candidate, ct);
+				using (var input = new LimitedReadStream(candidate.Open(), candidate.Length))
+					await MediaTransfer.WriteVerifiedAsync(candidate.Destination, input, candidate.Length, candidate.Hash, update, ct);
+				candidate.Entry.Status = update ? "Updated" : "Copied";
+				if (invalidate && candidate.Destination is ImageTreeFile image && candidate.Entry.ImageNumber is int number)
 				{
-					var invalidate = candidate.Destination is ImageTreeFile && candidate.Entry.ImageNumber is >= 0
-						&& !await MatchesAsync(candidate, ct);
-					using (var input = new LimitedReadStream(candidate.Open(), candidate.Length))
-					using (var output = candidate.Destination.OpenUpdate())
-					{
-						await input.CopyToAsync(output, ct);
-						output.SetLength(output.Position);
-					}
-					if (!await MatchesAsync(candidate, ct)) throw new IOException("Rewritten image failed content verification.");
-					candidate.Entry.Status = "Updated";
-					if (invalidate && candidate.Destination is ImageTreeFile image && candidate.Entry.ImageNumber is int number && number >= 0)
-					{
-						candidate.Entry.Error = InvalidateDerivatives(image, number, ct);
-						if (candidate.Entry.Error is not null) cacheInvalidationFailed = true;
-					}
-				}
-				else
-				{
-					using var input = new LimitedReadStream(candidate.Open(), candidate.Length);
-					await candidate.Destination.WriteNewFromAsync(input, ct);
-					if (!await MatchesAsync(candidate, ct)) throw new IOException("Copied image failed content verification.");
-					candidate.Entry.Status = "Copied";
+					candidate.Entry.Error = InvalidateDerivatives(image, number, ct);
+					if (candidate.Entry.Error is not null) cacheInvalidationFailed = true;
 				}
 			}
 			catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or OperationCanceledException)
