@@ -528,8 +528,28 @@ public static class ImageOrganizer
 	{
 		ArgumentNullException.ThrowIfNull(subscriberRoot);
 		ValidateItemId(itemId, nameof(itemId));
-		if (imageNumber is <= 0)
-			throw new ArgumentOutOfRangeException(nameof(imageNumber), "Image number must be positive.");
+		if (imageNumber is int number)
+		{
+			var result = NumberedImage.Remove(subscriberRoot, itemId, number, dryRun: !force);
+			var numbered = new ImageDeleteReport(itemId, false, force, result.Files.Count);
+			output ??= Console.Out;
+			foreach (var (file, failure) in result.Files)
+			{
+				if (failure is null)
+				{
+					numbered.Deleted.Add(new ImageDeleteSuccess(file.NameWithExtension, file.FullName));
+					output.WriteLine(DeleteLine(file, false, force, debug));
+				}
+				else
+				{
+					numbered.Failed.Add(new ImageDeleteFailure(file.NameWithExtension, file.FullName, failure.Message, failure.GetType().Name));
+					output.WriteLine(debug
+						? $"not deleted: {file.FullName}; {failure.GetType().Name}: {failure.Message}"
+						: $"not deleted: {file.NameWithExtension}");
+				}
+			}
+			return numbered;
+		}
 		var homes = Enum.GetValues<PathConventionType>()
 			.Select(convention => new ItemTreePath(subscriberRoot, itemId, convention))
 			.Select(home => (Home: home, Files: home.SelectFiles()))
@@ -539,7 +559,6 @@ public static class ImageOrganizer
 			.ToList();
 		var files = homes
 			.SelectMany(candidate => candidate.Files)
-			.Where(file => imageNumber is null || new ImageFile(file.FullName, ImageNamingConvention.Structured).ImageNumber == imageNumber)
 			.GroupBy(file => file.FullName, StringComparer.Ordinal)
 			.Select(group => group.First())
 			.OrderBy(file => file.FullName, StringComparer.Ordinal)
@@ -888,7 +907,7 @@ internal static partial class Program
 		}
 	}
 
-	private static int RunCommand(string command, string[] args)
+	internal static int RunCommand(string command, string[] args, RaiPath? blackListDirectory = null)
 	{
 		try
 		{
@@ -904,7 +923,7 @@ internal static partial class Program
 
 			return command switch
 			{
-				"organize" => RunOrganizeCommand(args),
+				"organize" => RunOrganizeCommand(args, blackListDirectory),
 				"list" => RunListCommand(args),
 				"duplicates" => RunDuplicatesCommand(args),
 				"move" => RunMoveCommand(args),
@@ -922,7 +941,7 @@ internal static partial class Program
 		}
 	}
 
-	private static int RunOrganizeCommand(string[] args)
+	private static int RunOrganizeCommand(string[] args, RaiPath? blackListDirectory)
 	{
 		var valueOptions = CommandGlobalValueOptions
 			.Concat(["-s", "--source", "--source-url", "-o", "--out", "--receipt", "--exact-id", "--item-id", "--import-id", "--activity-id", "--exif", "--max-archive-bytes", "--max-expanded-bytes", "--max-entries", "--download-timeout-seconds", "-r", "--root", "-a", "--app", "-p", "--pathconv", "-n", "--nameconv", "-t", "--tenant", "--subscriber"])
@@ -987,9 +1006,10 @@ internal static partial class Program
 		if (pathPrefix == ".") pathPrefix = string.Empty;
 		var receipt = ImageImport.RunImportAsync(source, url, importId, ParamValue(args, "--activity-id"), subscriberRoot,
 			rootBinding.Subscriber, limits, pathMode, nameMode, exif: exif,
-			moveSource: HasOption(args, "--move", "--delete-source"), itemTreePrefix: pathPrefix, albumId: albumId, exactId: ParamValue(args, "--exact-id"), replace: HasOption(args, "--replace")).GetAwaiter().GetResult();
+			moveSource: HasOption(args, "--move", "--delete-source"), itemTreePrefix: pathPrefix, albumId: albumId, exactId: ParamValue(args, "--exact-id"), replace: HasOption(args, "--replace"),
+			blackListDirectory: blackListDirectory).GetAwaiter().GetResult();
 		var receiptJson = JsonSerializer.Serialize(receipt);
-		if (receiptPath is not null)
+		if (receiptPath is not null && receipt.PolicyLoaded)
 		{
 			var output = new RaiFile(receiptPath);
 			output.mkdir();

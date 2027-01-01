@@ -13,6 +13,7 @@ public sealed class ImageImportTests : IDisposable
 {
 	private readonly string root = new RaiFile(new RaiPath(Os.TempDir.FullPath), "RAIkeep-import-" + Guid.NewGuid().ToString("N")).FullName;
 	private static readonly ImageImportLimits Limits = new(10_000_000, 20_000_000, 1000, TimeSpan.FromSeconds(5));
+	private RaiPath BlackList => LocalImport.EmptyPit(new RaiPath(root));
 	private RaiPath Destination => new(new RaiFile((new RaiPath(root) / ("images")), "Customer").FullName);
 
 	[Fact]
@@ -23,7 +24,7 @@ public sealed class ImageImportTests : IDisposable
 				"RBVist2601.mpd", "RBVist2601_Daylight.mpd", "RBVist2601.m3u8", "RBVist2601_v0.m3u8",
 				"RBVist2601.meta.json", "RBVist2601_thumb.vtt"]).ToArray();
 		var zip = Zip(names.Select(name => ("nested/" + name, name)));
-		var receipt = await ImageImport.RunAsync(zip, null, null, null, Destination, "Customer", Limits,
+		var receipt = await ImageImport.RunImportAsync(zip, null, null, null, Destination, "Customer", Limits, blackListDirectory: BlackList,
 			exif: "*", cancellationToken: TestContext.Current.CancellationToken);
 		Assert.Equal("Completed", receipt.Status);
 		Assert.Equal(new ImageImportSummary(names.Length, 0, 0, 0, 0), receipt.Summary);
@@ -204,7 +205,7 @@ public sealed class ImageImportTests : IDisposable
 		var source = new RaiFile(new RaiPath(root), "Server-Clip-001.mp4").FullName;
 		await new TextFile(source).WriteAllTextAsync("first", TestContext.Current.CancellationToken);
 
-		var first = await ImageImport.RunAsync(source, null, "Import001", null, Destination, "Customer", Limits,
+		var first = await ImageImport.RunImportAsync(source, null, "Import001", null, Destination, "Customer", Limits, blackListDirectory: BlackList,
 			cancellationToken: TestContext.Current.CancellationToken, itemTreePrefix: "SampleApp/Image/Customer");
 		Assert.Equal("Completed", first.Status);
 		Assert.Equal("File", first.Source.Kind);
@@ -219,13 +220,13 @@ public sealed class ImageImportTests : IDisposable
 		var replayTarget = new RaiFile(destination);
 		var oldWrite = DateTimeOffset.UtcNow.AddDays(-1);
 		replayTarget.LastWriteTimeUtc = oldWrite;
-		var unchanged = await ImageImport.RunAsync(source, null, "Import002", null, Destination, "Customer", Limits,
+		var unchanged = await ImageImport.RunImportAsync(source, null, "Import002", null, Destination, "Customer", Limits, blackListDirectory: BlackList,
 			cancellationToken: TestContext.Current.CancellationToken);
 		Assert.Equal(1, unchanged.Summary.Updated);
 		Assert.True(replayTarget.LastWriteTimeUtc > oldWrite.AddHours(1));
 
 		await new TextFile(source).WriteAllTextAsync("second", TestContext.Current.CancellationToken);
-		var updated = await ImageImport.RunAsync(source, null, "Import003", null, Destination, "Customer", Limits,
+		var updated = await ImageImport.RunImportAsync(source, null, "Import003", null, Destination, "Customer", Limits, blackListDirectory: BlackList,
 			cancellationToken: TestContext.Current.CancellationToken);
 		Assert.Equal(1, updated.Summary.Updated);
 		Assert.Equal("second", await new TextFile(destination).ReadAllTextAsync(TestContext.Current.CancellationToken));
@@ -245,7 +246,7 @@ public sealed class ImageImportTests : IDisposable
 		await new TextFile(source).WriteAllTextAsync("video bytes", TestContext.Current.CancellationToken);
 		var expectedHash = SHA256.HashData(await new RaiFile(source).ReadAllBytesAsync(TestContext.Current.CancellationToken));
 
-		var receipt = await ImageImport.RunAsync(source, null, "Import001", null, Destination, "Customer", Limits,
+		var receipt = await ImageImport.RunImportAsync(source, null, "Import001", null, Destination, "Customer", Limits, blackListDirectory: BlackList,
 			cancellationToken: TestContext.Current.CancellationToken, moveSource: true);
 
 		Assert.Equal("Completed", receipt.Status);
@@ -261,12 +262,12 @@ public sealed class ImageImportTests : IDisposable
 		new RaiPath(root).mkdir();
 		var source = new RaiFile(new RaiPath(root), "Server-Clip-003.mp4").FullName;
 		await new TextFile(source).WriteAllTextAsync("original", TestContext.Current.CancellationToken);
-		var first = await ImageImport.RunAsync(source, null, "Import001", null, Destination, "Customer", Limits,
+		var first = await ImageImport.RunImportAsync(source, null, "Import001", null, Destination, "Customer", Limits, blackListDirectory: BlackList,
 			cancellationToken: TestContext.Current.CancellationToken);
 		Assert.Equal("Completed", first.Status);
 		await new TextFile(source).WriteAllTextAsync("replacement", TestContext.Current.CancellationToken);
 
-		var moved = await ImageImport.RunAsync(source, null, "Import002", null, Destination, "Customer", Limits,
+		var moved = await ImageImport.RunImportAsync(source, null, "Import002", null, Destination, "Customer", Limits, blackListDirectory: BlackList,
 			cancellationToken: TestContext.Current.CancellationToken, moveSource: true);
 
 		Assert.Equal("Completed", moved.Status);
@@ -363,7 +364,7 @@ public sealed class ImageImportTests : IDisposable
 	{
 		var zip = Zip(new[] { ("photo-01.jpg", "downloaded") });
 		using var client = new HttpClient(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new RaiFile(zip).ReadAllBytes()) }));
-		var receipt = await ImageImport.RunAsync(null, new Uri("https://images.example/photos.zip?secret=token"), "Import001", "Activity001", Destination, "Customer", Limits, downloadClient: client, cancellationToken: TestContext.Current.CancellationToken);
+		var receipt = await ImageImport.RunImportAsync(null, new Uri("https://images.example/photos.zip?secret=token"), "Import001", "Activity001", Destination, "Customer", Limits, blackListDirectory: BlackList, downloadClient: client, cancellationToken: TestContext.Current.CancellationToken);
 		Assert.Equal("Completed", receipt.Status);
 		Assert.Equal("photos.zip", receipt.Source.Name);
 		Assert.DoesNotContain("secret", JsonSerializer.Serialize(receipt));
@@ -381,7 +382,7 @@ public sealed class ImageImportTests : IDisposable
 		})
 		{
 			using var client = new HttpClient(new FakeHandler(_ => response));
-			var receipt = await ImageImport.RunAsync(null, new Uri("https://images.example/photos.zip?secret=token"), "Import001", null, Destination, "Customer", Limits with { MaxArchiveBytes = 50 }, downloadClient: client, cancellationToken: TestContext.Current.CancellationToken);
+			var receipt = await ImageImport.RunImportAsync(null, new Uri("https://images.example/photos.zip?secret=token"), "Import001", null, Destination, "Customer", Limits with { MaxArchiveBytes = 50 }, blackListDirectory: BlackList, downloadClient: client, cancellationToken: TestContext.Current.CancellationToken);
 			Assert.Equal("Failed", receipt.Status);
 			Assert.False(Destination.Exists());
 			Assert.DoesNotContain("secret", JsonSerializer.Serialize(receipt));
@@ -393,12 +394,12 @@ public sealed class ImageImportTests : IDisposable
 	[InlineData("Import", "<Activity>")]
 	public async Task ReceiptIdentitiesAreValidatedBeforeInputAccess(string id, string? activity)
 	{
-		await Assert.ThrowsAsync<ArgumentException>(() => ImageImport.RunAsync("missing.zip", null, id, activity, Destination, "Customer", Limits, cancellationToken: TestContext.Current.CancellationToken));
+		await Assert.ThrowsAsync<ArgumentException>(() => ImageImport.RunImportAsync("missing.zip", null, id, activity, Destination, "Customer", Limits, blackListDirectory: BlackList, cancellationToken: TestContext.Current.CancellationToken));
 		Assert.False(Destination.Exists());
 	}
 
 	private Task<ImageImportReceipt> Import(string zip, ImageImportLimits? limits = null) =>
-		ImageImport.RunAsync(zip, null, "Import001", null, Destination, "Customer", limits ?? Limits);
+		ImageImport.RunImportAsync(zip, null, "Import001", null, Destination, "Customer", limits ?? Limits, blackListDirectory: BlackList);
 
 	private string Zip(IEnumerable<(string name, string content)> entries)
 	{

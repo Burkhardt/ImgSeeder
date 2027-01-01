@@ -38,6 +38,14 @@ ImgSeeder uses the shared RAIkeep configured cloud-root contract: `Dropbox`, `On
 
 `ImgSeeder` is the RAIkeep image organizer package. It installs the `iorg` CLI, which copies source images, normalizes filenames with RaiImage naming rules, and places the final files into an `ImageTreeFile` directory layout such as `ItemIdTree8x2`.
 
+### Before running organize
+
+Provision a readable JsonPit at `<LiveMediaCloud>/BlackList/BlackList.pit`, even for local imports.
+A valid empty pit permits imports. A missing or unreadable policy stops the batch before
+any files are written. Each excluded source appears in the receipt with its original
+name, status `Skipped` and reason `Blacklisted`. An entirely excluded batch succeeds with
+zero copies. Removing an image with `iorg clean` leaves it eligible for a later import.
+
 ### Filing finished renditions (CR123)
 
 Encode into a dedicated scratch directory for one item. Use the exact storage
@@ -135,6 +143,9 @@ not ZIP downloads. Source URL credentials and query strings are not persisted.
 `ImageFile.EasyFileName` owns normalization. Only the final hyphen- or
 underscore-separated numeric token supplies `ImageNumber`; earlier numeric
 tokens remain in the PascalCase stem. Separated uppercase words become PascalCase.
+Short IDs keep their meaning, so `S_1.jpg` becomes `S_001.jpg`. Only generic `IMG` and
+`DSC` prefixes use the original file's camera model. If available, the rightmost
+11 alphanumeric characters supply the ID. The destination cannot change the name.
 
 ```text
 Source:         Customer-Order-Sheet-26-10.jpg

@@ -4,6 +4,7 @@ using OsLib;
 
 namespace Iorg.Tests;
 
+[Collection("Import commands")]
 public sealed class ImportCliTests : IDisposable
 {
 	private readonly string root = new RaiFile(new RaiPath(Os.TempDir.FullPath), "RAIkeep-import-cli-" + Guid.NewGuid().ToString("N")).FullName;
@@ -294,6 +295,6 @@ public sealed class ImportCliTests : IDisposable
 		}
 	}
 
-	private static RaiSystemResult Run(params string[] args) => IorgCommand.ForManagedAssembly(new RaiFile(new RaiFile(new RaiPath(AppContext.BaseDirectory), "ImgSeeder.dll").FullName)).Run(args);
+	private static RaiSystemResult Run(params string[] args) => LocalImport.Run(args);
 	public void Dispose() { new RaiPath(root).rmdir(deleteFiles: true); }
 }

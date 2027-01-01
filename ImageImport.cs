@@ -47,6 +47,8 @@ public sealed class ImageImportReceipt
 	public string? ActivityId { get; init; }
 	// Operational result for library callers and CLI exit status; never persisted as Activity state.
 	[JsonIgnore]
+	internal bool PolicyLoaded { get; set; }
+	[JsonIgnore]
 	public string Status { get; internal set; } = "Failed";
 	public required string Tenant { get; init; }
 	public required ImageImportSource Source { get; init; }
@@ -151,19 +153,20 @@ public static class ImageImport
 		PathConventionType pathConvention = PathConventionType.ItemIdTree8x2,
 		ImageNamingConvention namingConvention = ImageNamingConvention.Structured,
 		HttpClient? downloadClient = null, CancellationToken cancellationToken = default, string? exif = null,
-		bool moveSource = false, string? itemTreePrefix = null, string? albumId = null, string? exactId = null, bool replace = false)
+		bool moveSource = false, string? itemTreePrefix = null, string? albumId = null, string? exactId = null, bool replace = false,
+		RaiPath? blackListDirectory = null)
 		// Archive metadata inspection and filename parsing are synchronous work too.
 		// Dispatch the complete operation so a UI caller can safely await this API.
 		=> Task.Run(() => RunCoreAsync(source, sourceUrl, importId, activityId, destination,
 			tenant, limits, pathConvention, namingConvention, downloadClient, cancellationToken, exif,
-			moveSource, itemTreePrefix, albumId, exactId, replace), cancellationToken);
+			moveSource, itemTreePrefix, albumId, exactId, replace, blackListDirectory), cancellationToken);
 
 	private static async Task<ImageImportReceipt> RunCoreAsync(
 		string? source, Uri? sourceUrl, string? importId, string? activityId,
 		RaiPath destination, string tenant, ImageImportLimits limits,
 		PathConventionType pathConvention, ImageNamingConvention namingConvention,
 		HttpClient? downloadClient, CancellationToken cancellationToken, string? exif,
-		bool moveSource, string? itemTreePrefix, string? albumId, string? exactId, bool replace)
+		bool moveSource, string? itemTreePrefix, string? albumId, string? exactId, bool replace, RaiPath? blackListDirectory)
 	{
 		ItemTreePath? exactHome = null;
 		if (exactId is not null)
@@ -206,6 +209,9 @@ public static class ImageImport
 		RaiPath? workspace = null;
 		try
 		{
+			// Resolve once before downloads, extraction, destination planning or writes.
+			var blocked = ReadBlackList(blackListDirectory);
+			receipt.PolicyLoaded = true;
 			if (sourceUrl is not null)
 			{
 				workspace = Os.TempDir / "RAIkeep" / "image-import" / Guid.NewGuid().ToString("N");
@@ -272,7 +278,7 @@ public static class ImageImport
 						row.Reason = "Directory, metadata, or unsupported media type.";
 						continue;
 					}
-					plan.Add(await PlanAsync(row, staged, entry.Length, destination, pathConvention, namingConvention, cancellationToken, exif, itemTreePrefix, albumId, exactHome));
+					await PlanAsync(plan, blocked, row, staged, entry.Length, destination, pathConvention, namingConvention, cancellationToken, exif, itemTreePrefix, albumId, exactHome);
 				}
 				await ApplyAsync(plan, receipt, cancellationToken);
 			}
@@ -295,11 +301,11 @@ public static class ImageImport
 					using var input = file.OpenRead();
 					if (input.Length > limits.MaxExpandedBytes - expanded) throw new InvalidDataException("Source exceeds --max-expanded-bytes.");
 					expanded += input.Length;
-					plan.Add(await PlanAsync(row, file, input.Length, destination, pathConvention, namingConvention, cancellationToken, exif, itemTreePrefix, albumId, exactHome));
+					await PlanAsync(plan, blocked, row, file, input.Length, destination, pathConvention, namingConvention, cancellationToken, exif, itemTreePrefix, albumId, exactHome);
 				}
 				if (moveSource && plan.Count == 1 && new RaiFile(source!).FullName == plan[0].Destination.FullName)
 					throw new InvalidDataException("--move source and destination are the same file.");
-				if (replace)
+				if (replace && !receipt.Files.Any(row => row.Reason == "Blacklisted"))
 				{
 					if (plan.Count != 1) throw new InvalidDataException("--replace requires one supported file.");
 					var target = plan[0].Destination;
@@ -386,10 +392,34 @@ public static class ImageImport
 		return new RaiFile(new ItemTreePath(root, row.ItemId).SubdirRoot, name);
 	}
 
-	private static async Task<Candidate> PlanAsync(ImageImportEntry row, RaiFile source, long length,
+	private static HashSet<string> ReadBlackList(RaiPath? directory)
+	{
+		try
+		{
+			directory ??= Os.CloudRoot(Os.LiveMediaCloud
+				?? throw new InvalidOperationException("LiveMediaCloud is not configured.")) / "BlackList";
+			return Pit.ReadRequiredIds(directory).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		}
+		catch (Exception ex)
+		{
+			throw new InvalidDataException("Cannot read BlackList. Import aborted. " + ex.Message, ex);
+		}
+	}
+
+	private static async Task PlanAsync(List<Candidate> plan, HashSet<string> blocked,
+		ImageImportEntry row, RaiFile source, long length,
 		RaiPath root, PathConventionType pathConvention, ImageNamingConvention namingConvention, CancellationToken ct, string? exif,
 		string itemTreePrefix, string? albumId, ItemTreePath? exactHome)
 	{
+		byte[] hash;
+		using (var input = new LimitedReadStream(source.OpenRead(), length))
+			hash = await SHA256.HashDataAsync(input, ct);
+		if (blocked.Contains(Convert.ToHexString(hash)))
+		{
+			row.Status = "Skipped";
+			row.Reason = "Blacklisted";
+			return;
+		}
 		// Inspect before EasyFileName can erase a template marker.
 		PitItem.ValidateLiveId(source.Name);
 		RaiFile target;
@@ -420,14 +450,12 @@ public static class ImageImport
 		catch (ArgumentException ex) { throw new InvalidDataException("Image destination is outside the tenant root.", ex); }
 		var prefix = itemTreePrefix.Trim('/');
 		row.ItemTreePath = prefix.Length == 0 ? row.RelativePath : prefix + "/" + row.RelativePath;
-		using var input = new LimitedReadStream(source.OpenRead(), length);
-		var hash = await SHA256.HashDataAsync(input, ct);
-		return new Candidate(row, target, source.OpenRead, length, hash);
+		plan.Add(new Candidate(row, target, source.OpenRead, length, hash));
 	}
 
 	private static async Task ApplyAsync(List<Candidate> plan, ImageImportReceipt receipt, CancellationToken ct, bool replace = false)
 	{
-		if (plan.Count == 0) throw new InvalidDataException("Source contained 0 eligible images.");
+		if (plan.Count == 0 && !receipt.Files.Any(row => row.Reason == "Blacklisted")) throw new InvalidDataException("Source contained 0 eligible images.");
 		var destinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		// No destination creation until every incoming collision has been checked.
 		foreach (var candidate in plan)

@@ -4,6 +4,7 @@ using RaiImage;
 
 namespace Iorg.Tests;
 
+[Collection("Import commands")]
 public sealed class CliSubcommandTests : IDisposable
 {
 	private readonly RaiPath root = Os.TempDir / "RAIkeep" / "iorg-tests" / "cr006-subcommands";
@@ -654,7 +655,7 @@ public sealed class CliSubcommandTests : IDisposable
 		var dll = new RaiFile(new RaiPath(AppContext.BaseDirectory), "ImgSeeder", "dll");
 		Assert.True(dll.Exists(), $"Expected ImgSeeder.dll at {dll.FullName}");
 
-		var result = IorgCommand.ForManagedAssembly(dll).Run(args);
+		var result = LocalImport.Run(args);
 		return (result.ExitCode, result.Output, result.StandardError);
 	}
 }

@@ -3,12 +3,12 @@ using RaiImage;
 
 namespace Iorg.Tests;
 
+[Collection("Import commands")]
 public sealed class RenditionTests : IDisposable
 {
 	private readonly RaiPath scratch = (Os.TempDir / ("cr123-" + Guid.NewGuid().ToString("N"))).mkdir();
 	private const string Id = "RBVista26_201";
-	private static RaiSystemResult Run(params string[] args) =>
-		IorgCommand.ForManagedAssembly(new RaiFile(new RaiPath(AppContext.BaseDirectory), "ImgSeeder.dll")).Run(args);
+	private static RaiSystemResult Run(params string[] args) => LocalImport.Run(args);
 
 	private static void Ok(params string[] args)
 	{
