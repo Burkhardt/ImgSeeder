@@ -11,7 +11,7 @@ namespace Iorg.Tests;
 public sealed class BlackListTests : IDisposable
 {
 	private readonly RaiPath root = (Os.TempDir / ("cr127-" + Guid.NewGuid().ToString("N"))).mkdir();
-	private RaiPath Directory => root / "BlackList";
+	private RaiPath PolicyRoot => root / "BlackList";
 	private RaiPath Tree => root / "Image";
 	private RaiPath Source => (root / "Source").mkdir();
 	private static readonly byte[] Blocked = [1, 2, 3];
@@ -21,7 +21,7 @@ public sealed class BlackListTests : IDisposable
 
 	private void Seed()
 	{
-		using var pit = new Pit(Directory.mkdir(), readOnly: false, unflagged: true);
+		using var pit = new Pit(PolicyRoot.mkdir(), readOnly: false, unflagged: true);
 		pit.Add(new PitItem(Id(Blocked)));
 		pit.Add(new PitItem(Id(Allowed)));
 		Assert.True(pit.Delete(Id(Allowed), backDate: false));
@@ -29,7 +29,7 @@ public sealed class BlackListTests : IDisposable
 	}
 
 	private RaiSystemResult Import(string source, params string[] options) =>
-		LocalImport.Organize(Directory, ["-s", source, "-r", Tree.FullPath, "-t", "Demo", "--json", .. options]);
+		LocalImport.Organize(PolicyRoot, ["-s", source, "-r", Tree.FullPath, "-t", "Demo", "--json", .. options]);
 
 	[Theory]
 	[InlineData(null)]
@@ -42,7 +42,7 @@ public sealed class BlackListTests : IDisposable
 		new RaiFile(Source, "Solo_5.jpg").WriteNewDurable(Allowed);
 		if (corrupt != null)
 		{
-			var canonical = new PitFile(Directory.mkdir(), "BlackList");
+			var canonical = new PitFile(PolicyRoot.mkdir(), "BlackList");
 			new TextFile(canonical.FullName).WriteAllText(corrupt);
 		}
 		var output = new RaiFile(root, "receipt.json");
@@ -58,7 +58,7 @@ public sealed class BlackListTests : IDisposable
 	{
 		LocalImport.EmptyPit(root);
 		RaiFile change;
-		using (var pit = new Pit(Directory, readOnly: false, unflagged: true))
+		using (var pit = new Pit(PolicyRoot, readOnly: false, unflagged: true))
 			change = pit.CreateChangeFile(new PitItem(Id(Blocked)), "Peer-tests-4242");
 		var original = change.ReadAllBytes();
 		new RaiFile(Source, "Solo_5.jpg").WriteNewDurable(Blocked);
@@ -66,8 +66,8 @@ public sealed class BlackListTests : IDisposable
 		Assert.True(run.Succeeded, run.StandardError);
 		Assert.Contains("Blacklisted", run.StandardOutput);
 		Assert.Equal(original, change.ReadAllBytes());
-		Assert.Empty(Directory.EnumerateFiles("*.flag"));
-		Assert.Empty(Directory.EnumerateFiles("*.receipt"));
+		Assert.Empty(PolicyRoot.EnumerateFiles("*.flag"));
+		Assert.Empty(PolicyRoot.EnumerateFiles("*.receipt"));
 		Assert.False(Tree.Exists());
 
 		new TextFile(change.FullName).WriteAllText("[");
@@ -97,7 +97,7 @@ public sealed class BlackListTests : IDisposable
 	public void ExclusionsPreserveSourceMasterDerivativesAndPolicy()
 	{
 		Seed();
-		var canonical = new PitFile(Directory, "BlackList");
+		var canonical = new PitFile(PolicyRoot, "BlackList");
 		var before = canonical.ReadAllBytes();
 		var source = new RaiFile(Source, "Solo_5.jpg");
 		source.WriteNewDurable(Blocked);
@@ -119,7 +119,7 @@ public sealed class BlackListTests : IDisposable
 		Assert.Equal(Blocked, source.ReadAllBytes());
 		Assert.Equal(Allowed, master.ReadAllBytes());
 		Assert.Equal(Allowed, derivative.ReadAllBytes());
-		Assert.Empty(Directory.EnumerateFiles("*.flag"));
+		Assert.Empty(PolicyRoot.EnumerateFiles("*.flag"));
 		Assert.Equal(before, canonical.ReadAllBytes());
 
 		var replace = Import(source.FullName, "--exact-id", "Solo", "--replace");
