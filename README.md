@@ -1,10 +1,10 @@
 # ImgSeeder
 
-## Latest Version 5.2.2
+## Latest Version 5.2.3
 
-Coordinated 5.2.2 release; public behavior is aligned with the synchronized platform.
+Coordinated 5.2.3 release; public behavior is aligned with the synchronized platform.
 
-Latest release notes: [ImgSeeder 5.2.2 release notes](https://github.com/Burkhardt/RAIkeep/blob/main/doc/releases/v5.x/ImgSeeder_RELEASE_NOTES_5.x.md#522).
+Latest release notes: [ImgSeeder 5.2.3 release notes](https://github.com/Burkhardt/RAIkeep/blob/main/doc/releases/v5.x/ImgSeeder_RELEASE_NOTES_5.x.md#523).
 
 ## Previous Versions
 
